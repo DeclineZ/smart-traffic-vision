@@ -96,8 +96,42 @@
 
 ---
 
-## 3. How to Re-run
+## 3. Real `.avi` + Trained Model (`yolo26s_thai_traffic_manual_v1_640.pt`) Stress Test
+
+Executed on **2026-12-01** against the 5 bundled `.avi` recordings (`cam44_north.avi`, `cam43_south.avi`, `cam03_east.avi`, `cam46_west.avi`, `cam45_northeast.avi`) using `models/yolo26s_thai_traffic_manual_v1_640.pt` (SHA-256 `04b2245903de7c1cf7f0e5865cbbb7b3e0763fb29e6d939d0e8eae04635f55f5`, classes `{0: 'car', 1: 'motorcycle', 2: 'bus', 3: 'truck', 4: 'three_wheeler'}`) on PyTorch `mps` (`skip_frames=1`, `pub_interval=0.5s`) via `tools/stress_avi.py`.
+
+### Run Results
+
+| Metric | Run 1: 5-Cam Standard (`shadow`, 200 steps) | Run 2: 6-Cam + `north_upstream` (`controller`, 120 steps) |
+|---|---|---|
+| Inferred batches | 100 (500 camera inferences) | 60 (360 camera inferences) |
+| Warmup / Avg batch latency | `2.992s` / `70.4 ms` (`14.21 batches/s`) | `0.349s` / `82.4 ms` (`12.14 batches/s`) |
+| p95 / Max batch latency | `71.0 ms` / `584.1 ms` | `86.2 ms` / `268.8 ms` |
+| Peak RSS memory | `389.0 MB -> 1073.2 MB` | `1073.2 MB -> 1307.0 MB` |
+| Runtime exceptions / Stale cams | `0` / `0` (all cameras `ok`) | `0` / `0` (all cameras `ok`) |
+| Controller delivery | N/A | `11` accepted, `0` suppressed (`publishing`) |
+| Tracked detections | `car: 9622`, `motorcycle: 526`, `truck: 143`, `bus: 107`, `three_wheeler: 29` | `car: 7962`, `motorcycle: 358`, `truck: 100`, `bus: 64`, `three_wheeler: 16` |
+
+### Confirmed & Newly Observed Issues on Real `.avi` Footage
+
+1. **Bug #1 (`truck` cls 3 -> `moto_pools`) reproduced live on `cam45_northeast.avi`:**
+   - Run 1 `GATE_N_IN` recorded `6` crossings (`car: 5`, `truck: 1`) and **0 motorcycles**, yet `CorridorQueueEstimator` logged `car_pools["N"].cumulative_inflow = 5` and `moto_pools["N"].cumulative_inflow = 1`.
+   - Run 2 `GATE_N_IN` recorded `3` crossings (`car: 2`, `truck: 1`) and logged `car_pools["N"] = 2`, `moto_pools["N"] = 1`.
+2. **Bug #4 (Schema 2.0 `count` mismatch) reproduced live:**
+   - Run 1 logged `schema_count_mismatches: 24` and `schema_class_mismatches: 24`.
+   - Run 2 logged `schema_count_mismatches: 16` and `schema_class_mismatches: 16`.
+3. **New finding — `.avi` containers report `150 FPS` (6x clock compression):**
+   - `FileReplaySource` warned `[...] file reports 150 FPS; verify and pass --replay-fps` on every `.avi` stream. Without `--replay-fps`, `obs_t` advances at `1/150s` per frame while `CorridorQueueEstimator` receives `now_mono=time.monotonic()`, creating a 6x mismatch between `MotionStateClassifier` observation time and Virtual Cart TTL time.
+4. **New finding — `GATE_E_STOPLINE` crossing resolved to `"unknown"` lane:**
+   - In Run 1, 1 motorcycle crossed `GATE_E_STOPLINE` (configured in `config_northeast.json` without a `lane_id`, outside `NE1..NE3` polygons) and was recorded under `by_lane: {"unknown": 1}`.
+5. **New finding — Missing calibration reference images for 2 cameras:**
+   - `config/reference/config_north-20261103T142456790145Z.jpg` and `config/reference/config_north_upstream-20261103T120653145466Z.jpg` do not exist on disk, disabling `camera_shifted` checks for `north` and `north_upstream`.
+
+---
+
+## 4. How to Re-run
 ```bash
 .venv/bin/python -m unittest discover -s tests -v
 .venv/bin/python -m unittest tests.test_stress_dev -v
+.venv/bin/python tools/stress_avi.py --device mps
 ```
