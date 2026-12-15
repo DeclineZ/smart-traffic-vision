@@ -46,7 +46,10 @@ _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win3
 
 
 def ffmpeg_exe() -> Optional[str]:
-    """ffmpeg to use: $VISION_FFMPEG, else the imageio-ffmpeg build (has CUVID on Windows/Linux), else PATH."""
+    """ffmpeg to use: $VISION_FFMPEG, else the imageio-ffmpeg build, else PATH.
+
+    imageio-ffmpeg's Windows build has CUDA decoding and scale_cuda; its Linux build has neither,
+    so Linux installs (and the Docker image) must set $VISION_FFMPEG to a CUDA-enabled ffmpeg."""
     env = os.environ.get("VISION_FFMPEG")
     if env:
         return env

@@ -1,0 +1,74 @@
+# Field deployment: one vision container on the Ubuntu site PC, publishing to
+# the EXISTING broker set in /etc/traffic-vision/vision.env (MQTT_URL).
+# Host preparation and commissioning: deploy/DOCKER.md.
+#
+#   docker compose build
+#   docker compose run --rm vision selftest --broker
+#   docker compose run --rm vision check
+#   docker compose up -d
+#
+# For a WSL2/desktop rehearsal with recorded footage and a local broker, use
+# docker-compose.replay.yml instead.
+
+name: traffic-vision
+
+services:
+  vision:
+    build: .
+    image: smart-traffic-vision:${VISION_IMAGE_TAG:-dev}
+    container_name: traffic-vision
+    restart: unless-stopped
+    init: false            # tini is PID 1 inside the image
+    # Cameras (RTSP) and the controller's broker are on the site LAN.
+    network_mode: host
+    env_file:
+      - path: ${VISION_ENV_FILE:-/etc/traffic-vision/vision.env}
+        required: true
+    environment:
+      VISION_SOURCES_FILE: /etc/traffic-vision/sources.json
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              # "video" exposes NVDEC; without it decoding silently moves to the CPU.
+              capabilities: [gpu, compute, utility, video]
+    volumes:
+      # Camera URLs with credentials. Host file: owner 10001, mode 600.
+      - /etc/traffic-vision/sources.json:/etc/traffic-vision/sources.json:ro
+      # Optional TLS CA for the broker (set MQTT_TLS_CA=/etc/traffic-vision/mqtt-ca.pem):
+      # - /etc/traffic-vision/mqtt-ca.pem:/etc/traffic-vision/mqtt-ca.pem:ro
+      # Site calibration. The image carries the INT-001 calibration; mount the
+      # reviewed site copy so recalibration does not need a rebuild.
+      - ${VISION_CONFIG_DIR:-./config}:/app/config:ro
+      # TensorRT engines built on this PC (build-engine) persist here.
+      - vision-models:/models
+      # Rotating log, payload record, parity reports. Host dir: owner 10001.
+      - /var/log/traffic-vision:/var/log/traffic-vision
+      # Recorded footage for the engine parity check only (not used by the runner):
+      # - ./videos:/app/videos:ro
+    tmpfs:
+      - /tmp:size=512m
+      - /run/traffic-vision:size=4m,uid=10001,gid=10001,mode=0750
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_signal: SIGTERM
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "/app/deploy/docker/entrypoint.sh", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      start_period: 90s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+
+volumes:
+  vision-models:

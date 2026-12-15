@@ -1,0 +1,23 @@
+# Allow-list: send only what the runtime image needs. Everything else (videos,
+# datasets, venvs, outputs, engines built on other GPUs) stays out of the build
+# context and the image.
+*
+
+!run_multi_camera.py
+!export_trt.py
+!algorithm/
+!trt_pipeline/
+!tools/
+!config/
+!tests/
+!deploy/docker/
+!requirements-docker.lock
+
+# Approved weights only. TensorRT engines are GPU-specific and are built on the
+# field PC into the /models volume (deploy/DOCKER.md).
+!models/yolo26s_thai_traffic_manual_v1_640.pt
+!models/yolo26s_thai_traffic_manual_v1_960.pt
+
+**/__pycache__
+**/*.pyc
+tools/manual_label/

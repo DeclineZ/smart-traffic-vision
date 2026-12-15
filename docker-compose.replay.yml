@@ -1,0 +1,70 @@
+# Rehearsal stack for a desktop / WSL2 machine: recorded footage from ./videos,
+# a throwaway Mosquitto broker, shadow output only. Never point this at the
+# field broker or the controller.
+#
+#   docker compose -f docker-compose.replay.yml build
+#   docker compose -f docker-compose.replay.yml run --rm vision selftest --broker
+#   docker compose -f docker-compose.replay.yml up
+#   docker compose -f docker-compose.replay.yml exec mosquitto \
+#       mosquitto_sub -t 'traffic/#' -v
+#
+# Needs ./videos/cam*_{north,south,east,west,northeast}.avi (paths come from
+# config/config_<camera>.json).
+
+name: traffic-vision-replay
+
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2.0.22
+    volumes:
+      - ./deploy/docker/mosquitto-replay.conf:/mosquitto/config/mosquitto.conf:ro
+    ports:
+      - "127.0.0.1:1883:1883"
+    healthcheck:
+      test: ["CMD", "mosquitto_sub", "-t", "$$SYS/broker/version", "-C", "1", "-W", "3"]
+      interval: 10s
+      retries: 3
+
+  vision:
+    build: .
+    image: smart-traffic-vision:${VISION_IMAGE_TAG:-dev}
+    depends_on:
+      mosquitto:
+        condition: service_healthy
+    environment:
+      VISION_OUTPUT_MODE: shadow
+      VISION_INTERSECTION_ID: INT-001
+      VISION_SOURCE_ID: VISION-INT-001-REPLAY
+      MQTT_URL: mqtt://mosquitto:1883
+    # The recordings' headers claim 150 FPS; 25 is the real camera rate.
+    command: ["run", "--replay-fps", "25"]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, compute, utility, video]
+    volumes:
+      - ./videos:/app/videos:ro
+      - vision-models:/models
+      - replay-logs:/var/log/traffic-vision
+    tmpfs:
+      - /tmp:size=512m
+      - /run/traffic-vision:size=4m,uid=10001,gid=10001,mode=0750
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "/app/deploy/docker/entrypoint.sh", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      start_period: 90s
+      retries: 3
+
+volumes:
+  vision-models:
+  replay-logs:

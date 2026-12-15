@@ -1,2 +1,7 @@
 # Keep the pinned controller sources reproducible across Windows and Linux.
 tests/fixtures/controller_main/** text eol=lf
+# Files executed or parsed inside Linux containers must keep LF endings.
+deploy/docker/** text eol=lf
+Dockerfile text eol=lf
+docker-compose*.yml text eol=lf
+requirements-docker.* text eol=lf

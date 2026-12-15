@@ -1,0 +1,8 @@
+[Unit]
+Description=Restart the traffic-vision container if its runner is hung
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/smart-traffic-vision/deploy/docker/traffic-vision-docker-watchdog.sh traffic-vision
